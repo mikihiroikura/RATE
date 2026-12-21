@@ -1,0 +1,51 @@
+# Headless RATE demo image, layered on the image built from the upstream Dockerfile.
+#
+# Build (from the repository root):
+#   docker build -t rate:latest .                                  # upstream Dockerfile (ROS Melodic, libcaer, Ceres 2.1.0)
+#   docker build -f docker/Dockerfile.demo -t rate:demo .
+# Get the data (Event Camera Dataset, 1.8 GB):
+#   curl -L -o <data>/boxes_6dof.bag https://rpg.ifi.uzh.ch/datasets/davis/boxes_6dof.bag
+# Run (CPU only, ends by itself, prints "[demo] RESULT: PASS|FAIL"):
+#   docker run --rm -v <data>:/data:ro rate:demo
+#
+# The demo plays the first 25 s of boxes_6dof into the feature detector (my_events) and the
+# RATE tracker (haste_ros) without any GUI node (docker/rate_headless.launch), records the
+# tracks and scores the first 30 trackers against KLT tracks on the DAVIS frames with
+# uzh-rpg/rpg_feature_tracking_analysis (docker/eval_tracks.py), as in Table IV of the paper.
+# Variables: BAG, DURATION, RATE (playback rate), FIRST, BEST_TRACKER, OUT_DIR (see docker/run_demo.sh).
+ARG BASE_IMAGE=rate:latest
+FROM ${BASE_IMAGE}
+
+USER root
+ENV DEBIAN_FRONTEND=noninteractive
+# Python 2 deps of rpg_feature_tracking_analysis (cv2, cv_bridge, rosbag, numpy, yaml come with desktop-full)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        python-tqdm python-tabulate python-scipy python-matplotlib \
+    && rm -rf /var/lib/apt/lists/*
+
+# Git submodules of the repository (empty in a plain clone), pinned to the recorded commits.
+WORKDIR /home/rate/catkin_ws/src
+RUN rm -rf catkin_simple rpg_dvs_ros event_array_msgs \
+    && git clone -q https://github.com/catkin/catkin_simple.git \
+    && git -C catkin_simple checkout -q 0e62848b12da76c8cc58a1add42b4f894d1ac21e \
+    && git clone -q https://github.com/uzh-rpg/rpg_dvs_ros.git \
+    && git -C rpg_dvs_ros checkout -q 95f08d565c3115b181a4763e1e350f4df0375c4b \
+    && git clone -q https://github.com/ros-event-camera/event_camera_msgs.git event_array_msgs \
+    && git -C event_array_msgs checkout -q e5ae21b7308c4b771e3e218398f27f4f48c93a10 \
+    && git clone -q https://github.com/uzh-rpg/rpg_feature_tracking_analysis.git /opt/rpg_feature_tracking_analysis \
+    && git -C /opt/rpg_feature_tracking_analysis checkout -q af8496e \
+    && rm -rf docker && chown -R rate:rate /home/rate/catkin_ws
+
+COPY --chown=rate:rate docker/ /home/rate/catkin_ws/src/docker/
+
+USER rate
+WORKDIR /home/rate/catkin_ws
+# Release build with at most 3 parallel jobs
+RUN . /opt/ros/melodic/setup.sh \
+    && catkin init > /dev/null \
+    && catkin build --no-status -p 1 -j 3 dvs_msgs my_events haste_ros gen_seeds tracking_renderer \
+       --cmake-args -DCMAKE_BUILD_TYPE=Release
+
+ENV RPG_FTA_DIR=/opt/rpg_feature_tracking_analysis MPLBACKEND=Agg \
+    ROSCONSOLE_STDOUT_LINE_BUFFERED=1 PYTHONUNBUFFERED=1
+CMD ["/home/rate/catkin_ws/src/docker/run_demo.sh"]
