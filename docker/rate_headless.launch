@@ -1,0 +1,36 @@
+<!--
+  Headless version of haste_ros/launch/haste_fd_timeslice_sae.launch:
+  same feature detection (my_events) and RATE tracker (haste_ros) nodes and parameters,
+  without dvs_renderer, tracking_renderer and image_view (they need a display).
+-->
+<launch>
+  <arg name="event_topic" default="/dvs/events"/>
+  <arg name="camera_size" default="240x180"/>
+  <arg name="camera_calib" default="$(find haste_ros)/haste/dataset/calib.txt"/>
+  <arg name="seed" default="0.6,125.0,52.0,0.0,0"/>
+  <arg name="best_tracker" default="alignment_score"/>
+
+  <param name="use_sim_time" value="true"/>
+
+  <node name="ev_feature_detection" pkg="my_events" type="ev_feature_detection" output="screen" required="true">
+    <param name="fx" type="double" value="200" />
+    <param name="fy" type="double" value="200" />
+    <param name="cx" type="double" value="173" />
+    <param name="cy" type="double" value="120" />
+    <param name="p1" type="double" value="0.0" />
+    <param name="p2" type="double" value="0.0" />
+    <param name="k1" type="double" value="0.0" />
+    <param name="k2" type="double" value="0.0" />
+    <param name="k3" type="double" value="0.0" />
+    <param name="filter_thr" type="double" value="0.005" />
+  </node>
+
+  <node name="haste_ros" pkg="haste_ros" type="haste_ros" output="screen" required="true">
+    <remap from="events" to="$(arg event_topic)" />
+    <remap from="seeds" to="/ev_feature_detection/seeds" />
+    <param name="camerasize" value="$(arg camera_size)" />
+    <param name="calib_file" value="$(arg camera_calib)" />
+    <param name="seed_data" value="$(arg seed)" />
+    <param name="best_tracker_func" value="$(arg best_tracker)" />
+  </node>
+</launch>
